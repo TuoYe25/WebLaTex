@@ -36,25 +36,27 @@ jobs:
           scheme: full
           run: |
             set -euo pipefail
-            mkdir -p build
+            mkdir -p PDF
             for f in "梅越_简历.tex" "Edwin_CV.tex"; do
               base="${f%.tex}"
+              # 清掉上一次可能残留的中间文件，避免干扰本次编译
+              rm -f "PDF/$base.aux" "PDF/$base.log"
               echo "::group::编译 $f"
               # 守卫 1：编译必须成功（-halt-on-error 遇到错误直接非零退出）
               if ! xelatex -interaction=nonstopmode -halt-on-error -file-line-error \
-                     -output-directory=build "$f"; then
+                     -output-directory=PDF "$f"; then
                 echo "编译失败：$f"
-                grep -aE '^! ' -A6 "build/$base.log" || true
+                grep -aE '^! ' -A6 "PDF/$base.log" || true
                 exit 1
               fi
               # 守卫 2：日志里不允许残留任何错误
-              if grep -aE '^! ' "build/$base.log"; then
+              if grep -aE '^! ' "PDF/$base.log"; then
                 echo "日志中发现 LaTeX 错误：$f"
                 exit 1
               fi
               # 守卫 3：PDF 必须存在、非空、体积正常（页面背景图约 470KB，过小即为渲染异常）
-              test -s "build/$base.pdf" || { echo "未生成 PDF：$f"; exit 1; }
-              size=$(stat -c%s "build/$base.pdf")
+              test -s "PDF/$base.pdf" || { echo "未生成 PDF：$f"; exit 1; }
+              size=$(stat -c%s "PDF/$base.pdf")
               if [ "$size" -lt 100000 ]; then
                 echo "PDF 体积异常（$size 字节），疑似渲染不完整：$f"
                 exit 1
@@ -62,14 +64,14 @@ jobs:
               echo "OK: $base.pdf（$size 字节）"
               echo "::endgroup::"
             done
-            ls -la build/
+            # 全部编译成功后再清理中间产物，只保留 PDF
+            rm -f PDF/*.aux PDF/*.log PDF/*.out PDF/*.fls
+            ls -la PDF/
 
       # 只有全部守卫通过才会走到这里，因此坏版本不会覆盖仓库里好的 PDF
       - name: Commit built PDFs back to repo
         run: |
           set -euo pipefail
-          cp "build/梅越_简历.pdf" "PDF/梅越_简历.pdf"
-          cp "build/Edwin_CV.pdf" "PDF/Edwin_CV.pdf"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add PDF/
@@ -92,8 +94,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p docs
-          cp "../build/梅越_简历.pdf" "docs/梅越_简历.pdf"
-          cp "../build/Edwin_CV.pdf" "docs/Edwin_CV.pdf"
+          cp "../PDF/梅越_简历.pdf" "docs/梅越_简历.pdf"
+          cp "../PDF/Edwin_CV.pdf" "docs/Edwin_CV.pdf"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add docs/
@@ -110,5 +112,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: resume-pdfs
-          path: build/*.pdf
+          path: |
+            PDF/梅越_简历.pdf
+            PDF/Edwin_CV.pdf
           if-no-files-found: ignore
